@@ -959,7 +959,7 @@ const MUSIC_PLAYBACK_RATE=1;
 const audioEl=document.getElementById('weddingMusic');
 const musicToggleEl=document.getElementById('musicToggle');
 let musicPlaying=false,musicWanted=true,musicGuardTimer=0,musicResumeAt=0,musicResumeTimer=0,musicResumeGraceUntil=0,iosResumeOnGesture=false;
-let iosUserScrolling=false,iosScrollSettleTimer=0,iosRecentWatchTimer=0,iosRecentOverlayEl=null;
+let iosUserScrolling=false,iosScrollSettleTimer=0,iosRecentWatchTimer=0,iosRecentOverlayEl=null,iosMaxViewportH=0;
 const isAppleMobile=(()=>{
   const ua=navigator.userAgent||'';
   return /iPhone|iPad|iPod/i.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
@@ -973,16 +973,37 @@ if(isAppleMobile){
     iosScrollSettleTimer=setTimeout(()=>{iosUserScrolling=false;},480);
   },{passive:true,capture:true});
 }
+function iosTrackViewport(){
+  if(!isAppleMobile)return;
+  const vv=window.visualViewport,ih=window.innerHeight||document.documentElement.clientHeight||0;
+  if(vv&&ih)iosMaxViewportH=Math.max(iosMaxViewportH,vv.height,ih);
+}
 function iosInRecentOrSwitcher(){
-  if(!isAppleMobile||iosUserScrolling||Date.now()<musicResumeGraceUntil)return false;
+  if(!isAppleMobile)return false;
   if(typeof document.hidden!=='undefined'&&document.hidden)return true;
   const vs=document.visibilityState||document.webkitVisibilityState;
   if(vs&&vs!=='visible'&&vs!=='prerender')return true;
+  if(iosUserScrolling)return false;
   const vv=window.visualViewport,ih=window.innerHeight||document.documentElement.clientHeight||0;
   if(!vv||!ih)return false;
-  if(vv.height<ih*0.52)return true;
-  if(vv.height<ih*0.78&&Math.abs(vv.offsetTop)>48)return true;
+  iosTrackViewport();
+  if(iosMaxViewportH>0&&vv.height<iosMaxViewportH*0.7)return true;
+  if(vv.height<ih*0.58)return true;
+  if(iosRecentOverlayEl&&iosRecentOverlayEl.classList.contains('show'))return true;
   return false;
+}
+function hardSilenceIosAudio(){
+  if(!audioEl)return;
+  try{
+    musicResumeAt=audioEl.currentTime||musicResumeAt||0;
+    audioEl.pause();
+    audioEl.muted=true;
+    audioEl.volume=0;
+    audioEl.removeAttribute('src');
+    audioEl.load();
+  }catch(_){}
+  musicPlaying=false;
+  syncMusicToggle();
 }
 function syncIosRecentOverlay(show){
   if(!iosRecentOverlayEl)return;
@@ -993,15 +1014,17 @@ function syncIosRecentOverlay(show){
 function armIosRecentWatch(){
   if(!isAppleMobile||iosRecentWatchTimer)return;
   iosRecentWatchTimer=setInterval(()=>{
+    iosTrackViewport();
     const recent=iosInRecentOrSwitcher();
     syncIosRecentOverlay(recent);
-    if(recent&&audioIsActive())pauseMusicForBackground(true);
-  },150);
+    if(recent&&(audioIsActive()||musicWanted))pauseMusicForBackground(true);
+  },80);
 }
 function audioIsActive(){
   return musicPlaying||!!(audioEl&&!audioEl.paused&&!audioEl.ended);
 }
 function pageIsClearlyForeground(){
+  if(isAppleMobile&&iosInRecentOrSwitcher())return false;
   if(typeof document.hidden!=='undefined'&&document.hidden)return false;
   const vs=document.visibilityState||document.webkitVisibilityState;
   if(vs&&vs!=='visible'&&vs!=='prerender')return false;
@@ -1045,6 +1068,7 @@ function syncMusicToggle(){
   musicToggleEl.setAttribute('aria-label',musicPlaying?'Turn music off':'Turn music on');
 }
 async function tryStartMusic(){
+  if(isAppleMobile&&iosInRecentOrSwitcher())return;
   if(!MUSIC_SRC||!MUSIC_DEFAULT_ON||!audioEl||!musicWanted||musicPlaying)return;
   if(!audioEl.src&&!audioEl.currentSrc)audioEl.src=MUSIC_SRC;
   else if(!audioEl.src)audioEl.src=MUSIC_SRC;
@@ -1058,6 +1082,7 @@ async function tryStartMusic(){
     await audioEl.play();
     musicPlaying=true;
     iosResumeOnGesture=false;
+  if(isAppleMobile)iosTrackViewport();
     armMusicForegroundGuard();
   }catch{
     musicPlaying=false;
@@ -1072,6 +1097,7 @@ function resumeMusicWhenForeground(){
 }
 function scheduleResumeMusic(){
   if(!musicWanted||musicPlaying||!pageIsClearlyForeground())return;
+  if(isAppleMobile&&(iosInRecentOrSwitcher()||(iosRecentOverlayEl&&iosRecentOverlayEl.classList.contains('show'))))return;
   if(isAppleMobile){
     resumeMusicWhenForeground();
     requestAnimationFrame(()=>resumeMusicWhenForeground());
@@ -1083,24 +1109,27 @@ function scheduleResumeMusic(){
   musicResumeTimer=setTimeout(()=>{musicResumeTimer=0;resumeMusicWhenForeground();},60);
 }
 function pauseMusicForBackground(fromRecent){
-  if(!audioEl||Date.now()<musicResumeGraceUntil)return;
+  if(!audioEl)return;
+  const recent=!!fromRecent||iosInRecentOrSwitcher();
+  const hidden=typeof document.hidden!=='undefined'&&document.hidden;
+  if(Date.now()<musicResumeGraceUntil&&!recent&&!hidden)return;
   disarmMusicForegroundGuard();
   if(musicResumeTimer){clearTimeout(musicResumeTimer);musicResumeTimer=0;}
   if(musicPlaying||audioIsActive())musicWanted=true;
-  const recent=!!fromRecent||iosInRecentOrSwitcher();
+  if(isAppleMobile&& (recent||hidden)){
+    hardSilenceIosAudio();
+    syncIosRecentOverlay(true);
+    return;
+  }
   try{
     musicResumeAt=audioEl.currentTime||musicResumeAt||0;
     audioEl.pause();
     audioEl.muted=true;
     audioEl.volume=0;
-    if(isAppleMobile&&(recent||document.hidden||(document.visibilityState||'')==='hidden')){
-      audioEl.removeAttribute('src');
-      audioEl.load();
-    }
   }catch(_){}
   musicPlaying=false;
   syncMusicToggle();
-  if(isAppleMobile)syncIosRecentOverlay(recent||document.hidden);
+  if(isAppleMobile)syncIosRecentOverlay(recent||hidden);
 }
 function stopMusic(){
   if(!audioEl)return;
@@ -1138,7 +1167,9 @@ function bindBackgroundMusicStop(){
   window.addEventListener('pageshow',sync,true);
   window.addEventListener('focus',sync,true);
   if(!isAppleMobile)window.addEventListener('blur',sync,true);
-  else window.addEventListener('blur',()=>{if(document.hidden)stop();},true);
+  else window.addEventListener('blur',()=>{
+    if(document.hidden||iosInRecentOrSwitcher())stop();
+  },true);
   document.addEventListener('freeze',stop,true);
   if(!isAppleMobile){
     const vv=window.visualViewport;
@@ -1149,14 +1180,15 @@ function bindBackgroundMusicStop(){
   }else{
     const vv=window.visualViewport;
     const iosVV=()=>{
-      if(iosUserScrolling)return;
+      iosTrackViewport();
       const recent=iosInRecentOrSwitcher();
       syncIosRecentOverlay(recent);
-      if(recent&&audioIsActive())pauseMusicForBackground(true);
+      if(recent&&(audioIsActive()||musicWanted))pauseMusicForBackground(true);
       else if(!recent&&pageIsClearlyForeground())sync();
     };
     if(vv){
       vv.addEventListener('resize',iosVV);
+      vv.addEventListener('scroll',iosVV);
     }
     armIosRecentWatch();
   }

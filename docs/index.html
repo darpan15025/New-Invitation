@@ -292,6 +292,18 @@ footer .thanks{margin:20px auto 0;max-width:300px;font-style:italic;font-size:1.
 .dock a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:100%;min-height:52px;padding:8px 4px;border-radius:15px;color:rgba(243,223,168,.7);text-decoration:none;text-align:center;font-family:var(--royal);font-weight:700;font-size:.5rem;letter-spacing:.12em;line-height:1.2}
 .dock a.on{color:var(--m3);background:linear-gradient(180deg,#f5e2ae,#c99a45)}
 .dock svg{width:20px;height:20px}
+.music-toggle{position:fixed;z-index:62;top:calc(10px + env(safe-area-inset-top));left:calc(50% + min(100vw,var(--app))/2 - 62px);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;width:52px;min-height:52px;padding:8px 6px;border:0;border-radius:16px;cursor:pointer;
+  background:rgba(26,4,10,.88);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  color:rgba(243,223,168,.85);font-family:var(--royal);font-weight:700;font-size:.46rem;letter-spacing:.08em;line-height:1.15;
+  box-shadow:0 0 0 1px rgba(201,160,80,.35),0 8px 22px rgba(0,0,0,.45);
+  opacity:0;visibility:hidden;pointer-events:none;transform:translateY(-6px);transition:opacity .45s ease,visibility .45s,transform .45s ease,background .25s,color .25s}
+.music-toggle.show{opacity:1;visibility:visible;pointer-events:auto;transform:none}
+.music-toggle.on{color:var(--m3);background:linear-gradient(180deg,#f5e2ae,#c99a45);box-shadow:0 0 0 1px rgba(201,160,80,.55),0 8px 22px rgba(0,0,0,.4)}
+.music-toggle svg{width:21px;height:21px;flex-shrink:0}
+.music-toggle .icon-off{display:none}
+.music-toggle:not(.on) .icon-on{display:none}
+.music-toggle:not(.on) .icon-off{display:block}
 
 #fireworksCanvas{position:fixed;inset:0;z-index:48;pointer-events:none;width:100%;height:100%}
 
@@ -374,6 +386,8 @@ footer.royal{padding-top:70px}
   <symbol id="i-phone" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M5 4h3.5l1.6 4.2-2.2 1.4a11 11 0 0 0 5.5 5.5l1.4-2.2L19 14.5V18a2 2 0 0 1-2 2A14 14 0 0 1 3 6a2 2 0 0 1 2-2z"/></symbol>
   <symbol id="i-wa" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 20l1.2-4A8.5 8.5 0 1 1 8 18.8z"/><path d="M9 8.5c0 3.5 3 6.5 6.5 6.5l1-1.6-2-1-1 1c-1.2-.5-2.4-1.7-2.9-2.9l1-1-1-2z" fill="currentColor" stroke="none"/></g></symbol>
   <symbol id="i-finger" viewBox="0 0 24 24"><path fill="currentColor" d="M9 2.5a1.6 1.6 0 0 1 1.6 1.6v6.2l.6-.1V8.6a1.5 1.5 0 0 1 3 0v1.7l.5-.1a1.5 1.5 0 0 1 3 .2v1.1l.3-.1a1.5 1.5 0 0 1 2 1.4V16c0 3.3-2.5 6-5.8 6h-1.5c-2 0-3.8-1-4.9-2.7l-3.1-4.8a1.5 1.5 0 0 1 2.3-1.9l1.6 1.6V4.1A1.6 1.6 0 0 1 9 2.5z"/></symbol>
+  <symbol id="i-music-on" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 19V5l13-2v14"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="17" r="2.5"/></g></symbol>
+  <symbol id="i-music-off" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 19V7l7-1"/><circle cx="6" cy="19" r="2.5"/><path d="M3 3l18 18"/></g></symbol>
 </defs></svg>
 
 <!-- Opening -->
@@ -394,6 +408,11 @@ footer.royal{padding-top:70px}
 <div class="petals"><div class="petals-in" id="petals"></div></div>
 <canvas id="fireworksCanvas" aria-hidden="true"></canvas>
 <audio id="weddingMusic" loop preload="auto" playsinline hidden></audio>
+<button type="button" class="music-toggle" id="musicToggle" aria-label="Turn music on" aria-pressed="false" aria-hidden="true">
+  <svg class="icon-on" aria-hidden="true"><use href="#i-music-on"/></svg>
+  <svg class="icon-off" aria-hidden="true"><use href="#i-music-off"/></svg>
+  <span>Music</span>
+</button>
 
 <div class="app">
 <div class="invite" id="invite" aria-hidden="true">
@@ -800,6 +819,8 @@ document.getElementById('openInvite').addEventListener('click',()=>{
   tryStartMusic();
   tryStartFireworks();
   startFullPageAutoTour();
+  const musicToggle=document.getElementById('musicToggle');
+  if(musicToggle){musicToggle.classList.add('show');musicToggle.removeAttribute('aria-hidden');syncMusicToggle();}
 });
 
 /* ---------- Petals & sparks ---------- */
@@ -911,32 +932,48 @@ new ResizeObserver(drawCover).observe(canvas);
 if(document.fonts)document.fonts.ready.then(drawCover);
 mandA.onload=drawCover;
 
-/* ---------- Background music & fireworks (hidden — no on/off UI) ---------- */
+/* ---------- Background music & fireworks ---------- */
 const MUSIC_SRC='wedding-music.mp3';
 const MUSIC_DEFAULT_ON=true;
 const MUSIC_PLAYBACK_RATE=1;
 const audioEl=document.getElementById('weddingMusic');
-let musicPlaying=false;
+const musicToggleEl=document.getElementById('musicToggle');
+let musicPlaying=false,musicWanted=true;
 
+function syncMusicToggle(){
+  if(!musicToggleEl)return;
+  musicToggleEl.classList.toggle('on',musicPlaying);
+  musicToggleEl.setAttribute('aria-pressed',musicPlaying?'true':'false');
+  musicToggleEl.setAttribute('aria-label',musicPlaying?'Turn music off':'Turn music on');
+}
 async function tryStartMusic(){
-  if(!MUSIC_SRC||!MUSIC_DEFAULT_ON||!audioEl||musicPlaying)return;
+  if(!MUSIC_SRC||!MUSIC_DEFAULT_ON||!audioEl||!musicWanted||musicPlaying)return;
   audioEl.src=MUSIC_SRC;
   audioEl.volume=0.55;
   audioEl.playbackRate=MUSIC_PLAYBACK_RATE;
   try{await audioEl.play();musicPlaying=true;}catch{musicPlaying=false;}
+  syncMusicToggle();
 }
-function stopMusic(){
+function stopMusic(keepWant){
   if(!audioEl)return;
   try{audioEl.pause();}catch(_){}
   musicPlaying=false;
+  if(!keepWant)musicWanted=false;
+  syncMusicToggle();
+}
+async function toggleMusic(){
+  if(musicPlaying){stopMusic(false);return;}
+  musicWanted=true;
+  await tryStartMusic();
 }
 function onInviteBackgrounded(){
-  stopMusic();
+  stopMusic(true);
 }
 document.addEventListener('visibilitychange',()=>{
   if(document.visibilityState==='hidden')onInviteBackgrounded();
 });
 window.addEventListener('pagehide',onInviteBackgrounded);
+if(musicToggleEl)musicToggleEl.addEventListener('click',()=>{toggleMusic();});
 
 (()=>{
   const FIREWORKS_DEFAULT_ON=true;

@@ -938,7 +938,25 @@ const MUSIC_DEFAULT_ON=true;
 const MUSIC_PLAYBACK_RATE=1;
 const audioEl=document.getElementById('weddingMusic');
 const musicToggleEl=document.getElementById('musicToggle');
-let musicPlaying=false,musicWanted=true;
+let musicPlaying=false,musicWanted=true,musicGuardTimer=0;
+
+function pageLikelyBackgrounded(){
+  if(typeof document.hidden!=='undefined'&&document.hidden)return true;
+  const vs=document.visibilityState;
+  if(vs&&vs!=='visible'&&vs!=='prerender')return true;
+  if(typeof document.hasFocus==='function'&&!document.hasFocus())return true;
+  return false;
+}
+function disarmMusicForegroundGuard(){
+  if(musicGuardTimer){clearInterval(musicGuardTimer);musicGuardTimer=0;}
+}
+function armMusicForegroundGuard(){
+  disarmMusicForegroundGuard();
+  musicGuardTimer=setInterval(()=>{
+    if(!musicPlaying){disarmMusicForegroundGuard();return;}
+    if(pageLikelyBackgrounded())pauseMusicForBackground();
+  },220);
+}
 
 function syncMusicToggle(){
   if(!musicToggleEl)return;
@@ -952,17 +970,19 @@ async function tryStartMusic(){
   audioEl.volume=0.55;
   audioEl.playbackRate=MUSIC_PLAYBACK_RATE;
   audioEl.muted=false;
-  try{await audioEl.play();musicPlaying=true;}catch{musicPlaying=false;}
+  try{await audioEl.play();musicPlaying=true;armMusicForegroundGuard();}catch{musicPlaying=false;}
   syncMusicToggle();
 }
 function pauseMusicForBackground(){
   if(!audioEl)return;
+  disarmMusicForegroundGuard();
   try{audioEl.pause();audioEl.muted=true;}catch(_){}
   musicPlaying=false;
   syncMusicToggle();
 }
 function stopMusic(){
   if(!audioEl)return;
+  disarmMusicForegroundGuard();
   try{audioEl.pause();audioEl.muted=false;}catch(_){}
   musicPlaying=false;
   musicWanted=false;
@@ -974,16 +994,17 @@ async function toggleMusic(){
   await tryStartMusic();
 }
 function bindBackgroundMusicStop(){
-  const stop=()=>pauseMusicForBackground();
-  document.addEventListener('visibilitychange',()=>{
-    if(document.hidden||document.visibilityState==='hidden')stop();
-  });
+  const stop=()=>{if(musicPlaying)pauseMusicForBackground();};
+  const check=()=>{if(pageLikelyBackgrounded())stop();};
+  document.addEventListener('visibilitychange',check);
   window.addEventListener('pagehide',stop);
-  window.addEventListener('blur',stop);
+  window.addEventListener('blur',check);
+  window.addEventListener('focusout',check);
   document.addEventListener('freeze',stop);
   if(audioEl){
     audioEl.addEventListener('play',()=>{
-      if(document.hidden||document.visibilityState==='hidden')pauseMusicForBackground();
+      if(pageLikelyBackgrounded())pauseMusicForBackground();
+      else if(musicPlaying)armMusicForegroundGuard();
     });
   }
 }

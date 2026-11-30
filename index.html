@@ -959,8 +959,10 @@ function iosTrackViewport(){
 function iosInRecentOrSwitcher(){
   if(!isAppleMobile)return false;
   if(typeof document.hidden!=='undefined'&&document.hidden)return true;
+  if(typeof document.webkitHidden!=='undefined'&&document.webkitHidden)return true;
   const vs=document.visibilityState||document.webkitVisibilityState;
   if(vs&&vs!=='visible'&&vs!=='prerender')return true;
+  if(!iosUserScrolling&&typeof document.hasFocus==='function'&&!document.hasFocus())return true;
   if(iosUserScrolling)return false;
   const vv=window.visualViewport,ih=window.innerHeight||document.documentElement.clientHeight||0;
   if(!vv||!ih)return false;
@@ -995,10 +997,14 @@ function audioIsActive(){
   return musicPlaying||!!(audioEl&&!audioEl.paused&&!audioEl.ended);
 }
 function pageIsClearlyForeground(){
-  if(isAppleMobile&&iosInRecentOrSwitcher())return false;
   if(typeof document.hidden!=='undefined'&&document.hidden)return false;
+  if(typeof document.webkitHidden!=='undefined'&&document.webkitHidden)return false;
   const vs=document.visibilityState||document.webkitVisibilityState;
   if(vs&&vs!=='visible'&&vs!=='prerender')return false;
+  if(isAppleMobile){
+    if(iosInRecentOrSwitcher())return false;
+    if(typeof document.hasFocus==='function'&&!document.hasFocus())return false;
+  }
   return true;
 }
 function pageLikelyBackgrounded(){
@@ -1082,7 +1088,7 @@ function scheduleResumeMusic(){
 function pauseMusicForBackground(fromRecent){
   if(!audioEl)return;
   const recent=!!fromRecent||iosInRecentOrSwitcher();
-  const hidden=typeof document.hidden!=='undefined'&&document.hidden;
+  const hidden=!!(typeof document.hidden!=='undefined'&&document.hidden)||!!(typeof document.webkitHidden!=='undefined'&&document.webkitHidden);
   if(Date.now()<musicResumeGraceUntil&&!recent&&!hidden)return;
   disarmMusicForegroundGuard();
   if(musicResumeTimer){clearTimeout(musicResumeTimer);musicResumeTimer=0;}
@@ -1134,7 +1140,7 @@ function bindBackgroundMusicStop(){
   window.addEventListener('focus',sync,true);
   if(!isAppleMobile)window.addEventListener('blur',sync,true);
   else window.addEventListener('blur',()=>{
-    if(document.hidden||iosInRecentOrSwitcher())stop();
+    if(audioIsActive()||musicWanted)pauseMusicForBackground(true);
   },true);
   document.addEventListener('freeze',stop,true);
   if(!isAppleMobile){

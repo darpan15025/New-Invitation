@@ -946,15 +946,6 @@ const isAppleMobile=(()=>{
 function audioIsActive(){
   return musicPlaying||!!(audioEl&&!audioEl.paused&&!audioEl.ended);
 }
-function iosViewportObscured(){
-  if(!isAppleMobile)return false;
-  const vv=window.visualViewport,ih=window.innerHeight||document.documentElement.clientHeight||0;
-  if(!vv||!ih)return false;
-  if(vv.height<ih*0.72)return true;
-  if(Math.abs(vv.offsetTop)>40)return true;
-  if(Math.abs(vv.pageTop)>40)return true;
-  return false;
-}
 function pageIsClearlyForeground(){
   if(typeof document.hidden!=='undefined'&&document.hidden)return false;
   const vs=document.visibilityState||document.webkitVisibilityState;
@@ -966,7 +957,7 @@ function pageLikelyBackgrounded(){
   if(typeof document.hidden!=='undefined'&&document.hidden)return true;
   const vs=document.visibilityState||document.webkitVisibilityState;
   if(vs&&vs!=='visible'&&vs!=='prerender')return true;
-  if(isAppleMobile)return iosViewportObscured();
+  if(isAppleMobile)return false;
   if(typeof document.hasFocus==='function'&&!document.hasFocus())return true;
   return false;
 }
@@ -1089,10 +1080,12 @@ function bindBackgroundMusicStop(){
   if(!isAppleMobile)window.addEventListener('blur',sync,true);
   else window.addEventListener('blur',()=>{if(document.hidden)stop();},true);
   document.addEventListener('freeze',stop,true);
-  const vv=window.visualViewport;
-  if(vv){
-    vv.addEventListener('resize',sync);
-    vv.addEventListener('scroll',sync);
+  if(!isAppleMobile){
+    const vv=window.visualViewport;
+    if(vv){
+      vv.addEventListener('resize',sync);
+      vv.addEventListener('scroll',sync);
+    }
   }
   if(audioEl){
     audioEl.addEventListener('play',()=>{

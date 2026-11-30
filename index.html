@@ -938,7 +938,7 @@ const MUSIC_DEFAULT_ON=true;
 const MUSIC_PLAYBACK_RATE=1;
 const audioEl=document.getElementById('weddingMusic');
 const musicToggleEl=document.getElementById('musicToggle');
-let musicPlaying=false,musicWanted=true,musicGuardTimer=0,musicResumeAt=0,musicResumeTimer=0;
+let musicPlaying=false,musicWanted=true,musicGuardTimer=0,musicResumeAt=0,musicResumeTimer=0,musicResumeGraceUntil=0,iosResumeOnGesture=false;
 const isAppleMobile=(()=>{
   const ua=navigator.userAgent||'';
   return /iPhone|iPad|iPod/i.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
@@ -955,13 +955,30 @@ function iosViewportObscured(){
   if(Math.abs(vv.pageTop)>40)return true;
   return false;
 }
+function pageIsClearlyForeground(){
+  if(typeof document.hidden!=='undefined'&&document.hidden)return false;
+  const vs=document.visibilityState||document.webkitVisibilityState;
+  if(vs&&vs!=='visible'&&vs!=='prerender')return false;
+  return true;
+}
 function pageLikelyBackgrounded(){
+  if(Date.now()<musicResumeGraceUntil)return false;
   if(typeof document.hidden!=='undefined'&&document.hidden)return true;
   const vs=document.visibilityState||document.webkitVisibilityState;
   if(vs&&vs!=='visible'&&vs!=='prerender')return true;
+  if(isAppleMobile)return iosViewportObscured();
   if(typeof document.hasFocus==='function'&&!document.hasFocus())return true;
-  if(iosViewportObscured())return true;
   return false;
+}
+function armIosMusicResumeOnGesture(){
+  if(!isAppleMobile||iosResumeOnGesture||!musicWanted||musicPlaying)return;
+  iosResumeOnGesture=true;
+  const go=()=>{
+    iosResumeOnGesture=false;
+    if(musicWanted&&!musicPlaying&&pageIsClearlyForeground())tryStartMusic();
+  };
+  document.addEventListener('touchstart',go,{once:true,passive:true,capture:true});
+  document.addEventListener('pointerdown',go,{once:true,passive:true,capture:true});
 }
 function disarmMusicForegroundGuard(){
   if(musicGuardTimer){clearInterval(musicGuardTimer);musicGuardTimer=0;}
@@ -991,23 +1008,36 @@ async function tryStartMusic(){
   if(musicResumeAt>0.2){
     try{audioEl.currentTime=musicResumeAt;}catch(_){}
   }
-  try{await audioEl.play();musicPlaying=true;armMusicForegroundGuard();}catch{musicPlaying=false;}
+  try{
+    await audioEl.play();
+    musicPlaying=true;
+    iosResumeOnGesture=false;
+    armMusicForegroundGuard();
+  }catch{
+    musicPlaying=false;
+    if(isAppleMobile&&musicWanted&&pageIsClearlyForeground())armIosMusicResumeOnGesture();
+  }
   syncMusicToggle();
 }
 function resumeMusicWhenForeground(){
-  if(!musicWanted||musicPlaying||!audioEl)return;
-  if(pageLikelyBackgrounded())return;
+  if(!musicWanted||musicPlaying||!audioEl||!pageIsClearlyForeground())return;
+  musicResumeGraceUntil=Date.now()+(isAppleMobile?1600:500);
   tryStartMusic();
 }
 function scheduleResumeMusic(){
-  if(musicResumeTimer)clearTimeout(musicResumeTimer);
-  musicResumeTimer=setTimeout(()=>{
-    musicResumeTimer=0;
+  if(!musicWanted||musicPlaying||!pageIsClearlyForeground())return;
+  if(isAppleMobile){
     resumeMusicWhenForeground();
-  },isAppleMobile?140:60);
+    requestAnimationFrame(()=>resumeMusicWhenForeground());
+    if(musicResumeTimer)clearTimeout(musicResumeTimer);
+    musicResumeTimer=setTimeout(()=>{musicResumeTimer=0;resumeMusicWhenForeground();},380);
+    return;
+  }
+  if(musicResumeTimer)clearTimeout(musicResumeTimer);
+  musicResumeTimer=setTimeout(()=>{musicResumeTimer=0;resumeMusicWhenForeground();},60);
 }
 function pauseMusicForBackground(){
-  if(!audioEl)return;
+  if(!audioEl||Date.now()<musicResumeGraceUntil)return;
   disarmMusicForegroundGuard();
   if(musicResumeTimer){clearTimeout(musicResumeTimer);musicResumeTimer=0;}
   if(musicPlaying||audioIsActive())musicWanted=true;
@@ -1016,7 +1046,7 @@ function pauseMusicForBackground(){
     audioEl.pause();
     audioEl.muted=true;
     audioEl.volume=0;
-    if(isAppleMobile){
+    if(isAppleMobile&&(document.hidden||(document.visibilityState||'')==='hidden')){
       audioEl.removeAttribute('src');
       audioEl.load();
     }
@@ -1042,9 +1072,11 @@ function bindBackgroundMusicStop(){
   const stop=()=>{if(audioIsActive())pauseMusicForBackground();};
   const sync=()=>{
     if(typeof document.hidden!=='undefined'&&document.hidden){stop();return;}
+    const vs=document.visibilityState||document.webkitVisibilityState;
+    if(vs&&vs!=='visible'&&vs!=='prerender'){stop();return;}
     if(pageLikelyBackgrounded()){stop();return;}
     if(audioEl&&!audioEl.paused&&!musicPlaying)pauseMusicForBackground();
-    else scheduleResumeMusic();
+    else if(pageIsClearlyForeground())scheduleResumeMusic();
   };
   const vis=['visibilitychange','webkitvisibilitychange'];
   vis.forEach(ev=>{
@@ -1054,7 +1086,8 @@ function bindBackgroundMusicStop(){
   window.addEventListener('pagehide',stop,true);
   window.addEventListener('pageshow',sync,true);
   window.addEventListener('focus',sync,true);
-  window.addEventListener('blur',sync,true);
+  if(!isAppleMobile)window.addEventListener('blur',sync,true);
+  else window.addEventListener('blur',()=>{if(document.hidden)stop();},true);
   document.addEventListener('freeze',stop,true);
   const vv=window.visualViewport;
   if(vv){

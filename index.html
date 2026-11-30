@@ -305,17 +305,6 @@ footer .thanks{margin:20px auto 0;max-width:300px;font-style:italic;font-size:1.
 .music-toggle:not(.on) .icon-on{display:none}
 .music-toggle:not(.on) .icon-off{display:block}
 
-html.ios-invite .ios-recent-overlay{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;padding:max(20px,env(safe-area-inset-top)) 20px max(24px,env(safe-area-inset-bottom));
-  background:rgba(18,3,11,.93);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
-  opacity:0;visibility:hidden;pointer-events:none;transition:opacity .4s ease,visibility .4s ease}
-html.ios-invite .ios-recent-overlay.show{opacity:1;visibility:visible;pointer-events:auto}
-html.ios-invite .ios-recent-overlay-in{max-width:340px;width:100%;text-align:center;padding:28px 22px 26px;border-radius:22px;
-  background:linear-gradient(165deg,rgba(58,12,26,.95),rgba(26,4,10,.98));box-shadow:0 0 0 1px rgba(201,160,80,.45),0 20px 50px rgba(0,0,0,.55)}
-html.ios-invite .ios-recent-overlay-in svg{width:42px;height:42px;color:var(--gold);margin:0 auto 14px;display:block}
-html.ios-invite .ios-recent-title{margin:0 0 8px;font-family:var(--royal);font-size:1.05rem;letter-spacing:.08em;color:#f5e2ae}
-html.ios-invite .ios-recent-sub{margin:0 0 22px;font-size:.72rem;line-height:1.5;color:rgba(243,223,168,.72)}
-html.ios-invite .ios-recent-music{min-width:0;width:100%;margin:0}
-
 #fireworksCanvas{position:fixed;inset:0;z-index:48;pointer-events:none;width:100%;height:100%}
 
 /* Petals */
@@ -424,15 +413,6 @@ footer.royal{padding-top:70px}
   <svg class="icon-off" aria-hidden="true"><use href="#i-music-off"/></svg>
   <span>Music</span>
 </button>
-<div class="ios-recent-overlay" id="iosRecentOverlay" aria-hidden="true">
-  <div class="ios-recent-overlay-in">
-    <svg aria-hidden="true"><use href="#i-music-off"/></svg>
-    <p class="ios-recent-title">Music paused</p>
-    <p class="ios-recent-sub">Recent apps / home pe music band rehti hai. Wapas aao to play dabayein.</p>
-    <button type="button" class="btn-gold ios-recent-music" id="iosRecentMusicBtn"><svg><use href="#i-music-on"/></svg>Play music</button>
-  </div>
-</div>
-
 <div class="app">
 <div class="invite" id="invite" aria-hidden="true">
 
@@ -959,14 +939,12 @@ const MUSIC_PLAYBACK_RATE=1;
 const audioEl=document.getElementById('weddingMusic');
 const musicToggleEl=document.getElementById('musicToggle');
 let musicPlaying=false,musicWanted=true,musicGuardTimer=0,musicResumeAt=0,musicResumeTimer=0,musicResumeGraceUntil=0,iosResumeOnGesture=false;
-let iosUserScrolling=false,iosScrollSettleTimer=0,iosRecentWatchTimer=0,iosRecentOverlayEl=null,iosMaxViewportH=0;
+let iosUserScrolling=false,iosScrollSettleTimer=0,iosRecentWatchTimer=0,iosMaxViewportH=0;
 const isAppleMobile=(()=>{
   const ua=navigator.userAgent||'';
   return /iPhone|iPad|iPod/i.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 })();
 if(isAppleMobile){
-  document.documentElement.classList.add('ios-invite');
-  iosRecentOverlayEl=document.getElementById('iosRecentOverlay');
   window.addEventListener('scroll',()=>{
     iosUserScrolling=true;
     clearTimeout(iosScrollSettleTimer);
@@ -989,7 +967,6 @@ function iosInRecentOrSwitcher(){
   iosTrackViewport();
   if(iosMaxViewportH>0&&vv.height<iosMaxViewportH*0.7)return true;
   if(vv.height<ih*0.58)return true;
-  if(iosRecentOverlayEl&&iosRecentOverlayEl.classList.contains('show'))return true;
   return false;
 }
 function hardSilenceIosAudio(){
@@ -1005,19 +982,13 @@ function hardSilenceIosAudio(){
   musicPlaying=false;
   syncMusicToggle();
 }
-function syncIosRecentOverlay(show){
-  if(!iosRecentOverlayEl)return;
-  const on=!!show;
-  iosRecentOverlayEl.classList.toggle('show',on);
-  iosRecentOverlayEl.setAttribute('aria-hidden',on?'false':'true');
-}
 function armIosRecentWatch(){
   if(!isAppleMobile||iosRecentWatchTimer)return;
   iosRecentWatchTimer=setInterval(()=>{
     iosTrackViewport();
     const recent=iosInRecentOrSwitcher();
-    syncIosRecentOverlay(recent);
     if(recent&&(audioIsActive()||musicWanted))pauseMusicForBackground(true);
+    else if(!recent&&pageIsClearlyForeground()&&musicWanted&&!musicPlaying)scheduleResumeMusic();
   },80);
 }
 function audioIsActive(){
@@ -1097,7 +1068,7 @@ function resumeMusicWhenForeground(){
 }
 function scheduleResumeMusic(){
   if(!musicWanted||musicPlaying||!pageIsClearlyForeground())return;
-  if(isAppleMobile&&(iosInRecentOrSwitcher()||(iosRecentOverlayEl&&iosRecentOverlayEl.classList.contains('show'))))return;
+  if(isAppleMobile&&iosInRecentOrSwitcher())return;
   if(isAppleMobile){
     resumeMusicWhenForeground();
     requestAnimationFrame(()=>resumeMusicWhenForeground());
@@ -1116,9 +1087,8 @@ function pauseMusicForBackground(fromRecent){
   disarmMusicForegroundGuard();
   if(musicResumeTimer){clearTimeout(musicResumeTimer);musicResumeTimer=0;}
   if(musicPlaying||audioIsActive())musicWanted=true;
-  if(isAppleMobile&& (recent||hidden)){
+  if(isAppleMobile&&(recent||hidden)){
     hardSilenceIosAudio();
-    syncIosRecentOverlay(true);
     return;
   }
   try{
@@ -1129,7 +1099,6 @@ function pauseMusicForBackground(fromRecent){
   }catch(_){}
   musicPlaying=false;
   syncMusicToggle();
-  if(isAppleMobile)syncIosRecentOverlay(recent||hidden);
 }
 function stopMusic(){
   if(!audioEl)return;
@@ -1153,10 +1122,7 @@ function bindBackgroundMusicStop(){
     if(vs&&vs!=='visible'&&vs!=='prerender'){stop();return;}
     if(pageLikelyBackgrounded()){stop();return;}
     if(audioEl&&!audioEl.paused&&!musicPlaying)pauseMusicForBackground();
-    else if(pageIsClearlyForeground()){
-      if(isAppleMobile&&!iosInRecentOrSwitcher())syncIosRecentOverlay(false);
-      scheduleResumeMusic();
-    }
+    else if(pageIsClearlyForeground())scheduleResumeMusic();
   };
   const vis=['visibilitychange','webkitvisibilitychange'];
   vis.forEach(ev=>{
@@ -1182,7 +1148,6 @@ function bindBackgroundMusicStop(){
     const iosVV=()=>{
       iosTrackViewport();
       const recent=iosInRecentOrSwitcher();
-      syncIosRecentOverlay(recent);
       if(recent&&(audioIsActive()||musicWanted))pauseMusicForBackground(true);
       else if(!recent&&pageIsClearlyForeground())sync();
     };
@@ -1203,13 +1168,7 @@ function bindBackgroundMusicStop(){
   }
 }
 bindBackgroundMusicStop();
-if(musicToggleEl)musicToggleEl.addEventListener('click',()=>{syncIosRecentOverlay(false);toggleMusic();});
-const iosRecentMusicBtn=document.getElementById('iosRecentMusicBtn');
-if(isAppleMobile&&iosRecentMusicBtn)iosRecentMusicBtn.addEventListener('click',()=>{
-  musicWanted=true;
-  syncIosRecentOverlay(false);
-  tryStartMusic();
-});
+if(musicToggleEl)musicToggleEl.addEventListener('click',()=>{toggleMusic();});
 
 (()=>{
   const FIREWORKS_DEFAULT_ON=true;

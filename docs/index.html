@@ -951,28 +951,43 @@ async function tryStartMusic(){
   audioEl.src=MUSIC_SRC;
   audioEl.volume=0.55;
   audioEl.playbackRate=MUSIC_PLAYBACK_RATE;
+  audioEl.muted=false;
   try{await audioEl.play();musicPlaying=true;}catch{musicPlaying=false;}
   syncMusicToggle();
 }
-function stopMusic(keepWant){
+function pauseMusicForBackground(){
   if(!audioEl)return;
-  try{audioEl.pause();}catch(_){}
+  try{audioEl.pause();audioEl.muted=true;}catch(_){}
   musicPlaying=false;
-  if(!keepWant)musicWanted=false;
+  syncMusicToggle();
+}
+function stopMusic(){
+  if(!audioEl)return;
+  try{audioEl.pause();audioEl.muted=false;}catch(_){}
+  musicPlaying=false;
+  musicWanted=false;
   syncMusicToggle();
 }
 async function toggleMusic(){
-  if(musicPlaying){stopMusic(false);return;}
+  if(musicPlaying){stopMusic();return;}
   musicWanted=true;
   await tryStartMusic();
 }
-function onInviteBackgrounded(){
-  stopMusic(true);
+function bindBackgroundMusicStop(){
+  const stop=()=>pauseMusicForBackground();
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden||document.visibilityState==='hidden')stop();
+  });
+  window.addEventListener('pagehide',stop);
+  window.addEventListener('blur',stop);
+  document.addEventListener('freeze',stop);
+  if(audioEl){
+    audioEl.addEventListener('play',()=>{
+      if(document.hidden||document.visibilityState==='hidden')pauseMusicForBackground();
+    });
+  }
 }
-document.addEventListener('visibilitychange',()=>{
-  if(document.visibilityState==='hidden')onInviteBackgrounded();
-});
-window.addEventListener('pagehide',onInviteBackgrounded);
+bindBackgroundMusicStop();
 if(musicToggleEl)musicToggleEl.addEventListener('click',()=>{toggleMusic();});
 
 (()=>{

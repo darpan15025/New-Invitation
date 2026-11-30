@@ -407,7 +407,7 @@ footer.royal{padding-top:70px}
 
 <div class="petals"><div class="petals-in" id="petals"></div></div>
 <canvas id="fireworksCanvas" aria-hidden="true"></canvas>
-<audio id="weddingMusic" loop preload="auto" playsinline hidden></audio>
+<audio id="weddingMusic" loop preload="auto" playsinline webkit-playsinline x-webkit-airplay="deny" hidden></audio>
 <button type="button" class="music-toggle" id="musicToggle" aria-label="Turn music on" aria-pressed="false" aria-hidden="true">
   <svg class="icon-on" aria-hidden="true"><use href="#i-music-on"/></svg>
   <svg class="icon-off" aria-hidden="true"><use href="#i-music-off"/></svg>
@@ -938,7 +938,7 @@ const MUSIC_DEFAULT_ON=true;
 const MUSIC_PLAYBACK_RATE=1;
 const audioEl=document.getElementById('weddingMusic');
 const musicToggleEl=document.getElementById('musicToggle');
-let musicPlaying=false,musicWanted=true,musicGuardTimer=0,musicResumeAt=0;
+let musicPlaying=false,musicWanted=true,musicGuardTimer=0,musicResumeAt=0,musicResumeTimer=0;
 const isAppleMobile=(()=>{
   const ua=navigator.userAgent||'';
   return /iPhone|iPad|iPod/i.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
@@ -994,9 +994,23 @@ async function tryStartMusic(){
   try{await audioEl.play();musicPlaying=true;armMusicForegroundGuard();}catch{musicPlaying=false;}
   syncMusicToggle();
 }
+function resumeMusicWhenForeground(){
+  if(!musicWanted||musicPlaying||!audioEl)return;
+  if(pageLikelyBackgrounded())return;
+  tryStartMusic();
+}
+function scheduleResumeMusic(){
+  if(musicResumeTimer)clearTimeout(musicResumeTimer);
+  musicResumeTimer=setTimeout(()=>{
+    musicResumeTimer=0;
+    resumeMusicWhenForeground();
+  },isAppleMobile?140:60);
+}
 function pauseMusicForBackground(){
   if(!audioEl)return;
   disarmMusicForegroundGuard();
+  if(musicResumeTimer){clearTimeout(musicResumeTimer);musicResumeTimer=0;}
+  if(musicPlaying||audioIsActive())musicWanted=true;
   try{
     musicResumeAt=audioEl.currentTime||musicResumeAt||0;
     audioEl.pause();
@@ -1013,6 +1027,7 @@ function pauseMusicForBackground(){
 function stopMusic(){
   if(!audioEl)return;
   disarmMusicForegroundGuard();
+  if(musicResumeTimer){clearTimeout(musicResumeTimer);musicResumeTimer=0;}
   try{audioEl.pause();audioEl.muted=false;}catch(_){}
   musicPlaying=false;
   musicWanted=false;
@@ -1025,19 +1040,26 @@ async function toggleMusic(){
 }
 function bindBackgroundMusicStop(){
   const stop=()=>{if(audioIsActive())pauseMusicForBackground();};
-  const check=()=>{if(pageLikelyBackgrounded())stop();};
+  const sync=()=>{
+    if(typeof document.hidden!=='undefined'&&document.hidden){stop();return;}
+    if(pageLikelyBackgrounded()){stop();return;}
+    if(audioEl&&!audioEl.paused&&!musicPlaying)pauseMusicForBackground();
+    else scheduleResumeMusic();
+  };
   const vis=['visibilitychange','webkitvisibilitychange'];
   vis.forEach(ev=>{
-    document.addEventListener(ev,check,true);
-    window.addEventListener(ev,check,true);
+    document.addEventListener(ev,sync,true);
+    window.addEventListener(ev,sync,true);
   });
   window.addEventListener('pagehide',stop,true);
-  window.addEventListener('blur',check,true);
+  window.addEventListener('pageshow',sync,true);
+  window.addEventListener('focus',sync,true);
+  window.addEventListener('blur',sync,true);
   document.addEventListener('freeze',stop,true);
   const vv=window.visualViewport;
   if(vv){
-    vv.addEventListener('resize',check);
-    vv.addEventListener('scroll',check);
+    vv.addEventListener('resize',sync);
+    vv.addEventListener('scroll',sync);
   }
   if(audioEl){
     audioEl.addEventListener('play',()=>{
@@ -1048,9 +1070,6 @@ function bindBackgroundMusicStop(){
       if(pageLikelyBackgrounded())pauseMusicForBackground();
     },true);
   }
-  document.addEventListener('visibilitychange',()=>{
-    if(document.visibilityState==='visible'&&audioEl&&!audioEl.paused&&!musicPlaying)pauseMusicForBackground();
-  },true);
 }
 bindBackgroundMusicStop();
 if(musicToggleEl)musicToggleEl.addEventListener('click',()=>{toggleMusic();});
